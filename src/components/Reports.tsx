@@ -1,5 +1,5 @@
 import { useState, useMemo, useRef } from 'react';
-import { Student, AttendanceRecord, Stage, UserSession } from '../types';
+import { Student, AttendanceRecord, Stage, UserSession, AppSettings } from '../types';
 import { STAGES, STATUS_CONFIG, formatDate, getClassNamesForGrade, getGradeDisplayName } from '../data';
 import { FileText, Download, Printer, Calendar, Users, Filter, TrendingUp, ChevronDown, FileSpreadsheet, BookOpen } from 'lucide-react';
 import * as XLSX from 'xlsx';
@@ -8,6 +8,7 @@ interface ReportsProps {
   students: Student[];
   attendance: AttendanceRecord[];
   session: UserSession;
+  settings: AppSettings;
 }
 
 // Helper: get school days between two dates (exclude Fri/Sat)
@@ -57,7 +58,8 @@ function splitIntoWeeks(dates: string[]): { weekNum: number; label: string; date
 }
 
 // Generate PDF by opening a printable window
-function generatePrintablePDF(title: string, content: string, schoolInfo?: any) {
+// This function opens a new window and triggers the browser's print dialog.
+function generatePrintablePDF(title: string, content: string, schoolInfo?: SchoolInfo) {
   const printWindow = window.open('', '_blank');
   if (!printWindow) return;
 
@@ -112,7 +114,7 @@ function generatePrintablePDF(title: string, content: string, schoolInfo?: any) 
   setTimeout(() => printWindow.print(), 500);
 }
 
-export default function Reports({ students, attendance, session }: ReportsProps) {
+export default function Reports({ students, attendance, session, settings }: ReportsProps) {
   const isAdmin = session.role === 'admin';
   const teacherStage = session.stage;
   const printRef = useRef<HTMLDivElement>(null);
@@ -151,11 +153,17 @@ export default function Reports({ students, attendance, session }: ReportsProps)
     return stage ? stage.grades : [];
   }, [effectiveStage]);
 
-  // Get classes for selected grade
+  // Get classes for selected grade (فصول تحتوي على طلاب فقط)
   const availableClasses = useMemo(() => {
     if (effectiveStage === 'all' || selectedGrade === 'all') return [];
+    const usedClasses = Array.from(new Set(
+      accessibleStudents
+        .filter(s => s.stage === effectiveStage && s.grade === selectedGrade)
+        .map(s => s.className)
+    ));
+    if (usedClasses.length > 0) return usedClasses.sort((a, b) => a.localeCompare(b, 'ar-EG', { numeric: true }));
     return getClassNamesForGrade(effectiveStage as Stage, selectedGrade);
-  }, [effectiveStage, selectedGrade]);
+  }, [effectiveStage, selectedGrade, accessibleStudents]);
 
   // Reset filters when stage changes
   const handleStageChange = (val: Stage | 'all') => {
@@ -326,7 +334,7 @@ export default function Reports({ students, attendance, session }: ReportsProps)
     ];
 
     // Details sheet data
-    const detailsHeader = ['#', 'اسم الطالب', 'النوع', 'الصف', 'الفصل', 'الحالة', 'الملاحظات'];
+    const detailsHeader = ['#', 'اسم الطالب', 'النوع', 'الصف', 'الفصل', 'الحالة', 'الملاحظات', 'توقيع مدرس الفرقة'];
     const detailsRows = dailyData.map(({ student, record }, i) => [
       i + 1,
       student.name,
@@ -335,6 +343,7 @@ export default function Reports({ students, attendance, session }: ReportsProps)
       student.className,
       record ? STATUS_CONFIG[record.status].label : 'لم يسجل',
       record?.notes || '',
+      '',
     ]);
 
     const wb = XLSX.utils.book_new();
@@ -344,7 +353,7 @@ export default function Reports({ students, attendance, session }: ReportsProps)
     XLSX.utils.book_append_sheet(wb, ws1, 'الإحصائيات');
 
     const ws2 = XLSX.utils.aoa_to_sheet([detailsHeader, ...detailsRows]);
-    ws2['!cols'] = [{ wch: 5 }, { wch: 25 }, { wch: 8 }, { wch: 15 }, { wch: 8 }, { wch: 10 }, { wch: 20 }];
+    ws2['!cols'] = [{ wch: 5 }, { wch: 25 }, { wch: 8 }, { wch: 15 }, { wch: 8 }, { wch: 10 }, { wch: 18 }, { wch: 20 }];
     XLSX.utils.book_append_sheet(wb, ws2, 'التفاصيل');
 
     XLSX.writeFile(wb, `تقرير_يومي_${selectedDate}.xlsx`);
@@ -371,7 +380,7 @@ export default function Reports({ students, attendance, session }: ReportsProps)
       </table>
       <table>
         <thead>
-          <tr><th>#</th><th>اسم الطالب</th><th>النوع</th><th>الفصل</th><th>الحالة</th><th>الملاحظات</th></tr>
+          <tr><th>#</th><th>اسم الطالب</th><th>النوع</th><th>الصف</th><th>الفصل</th><th>الحالة</th><th>الملاحظات</th><th>توقيع مدرس الفرقة</th></tr>
         </thead>
         <tbody>
           ${dailyData.map(({ student, record }, i) => `
@@ -379,15 +388,111 @@ export default function Reports({ students, attendance, session }: ReportsProps)
               <td>${i + 1}</td>
               <td style="text-align:right;font-weight:600;">${student.name}</td>
               <td>${student.gender === 'male' ? 'ذكر' : student.gender === 'female' ? 'أنثى' : '-'}</td>
+              <td>${student.stage === 'kindergarten' ? student.grade : `الصف ${student.grade}`}</td>
               <td>${student.className}</td>
               <td class="${record?.status || ''}">${record ? STATUS_CONFIG[record.status].label : 'لم يسجل'}</td>
               <td style="font-size:10px;">${record?.notes || '-'}</td>
+              <td style="min-width:120px;"></td>
             </tr>
           `).join('')}
         </tbody>
       </table>
     `;
     generatePrintablePDF(`تقرير الحضور اليومي - ${formatDate(selectedDate)}`, content);
+  };
+
+  const exportDailyPDFProfessional = () => {
+    const governorate = settings.schoolInfo.address || 'محافظة ...';
+    const management = settings.schoolInfo.email || 'مديرية التربية والتعليم ...';
+    const schoolName = settings.schoolInfo.name || 'مدرسة ...';
+    const selectedTitleDate = formatDate(selectedDate);
+
+    // Filter data according to stage/grade/class selected
+    const stageKey = effectiveStage;
+    let studentsForDaily = accessibleStudents;
+    if (stageKey !== 'all') studentsForDaily = studentsForDaily.filter(s => s.stage === stageKey);
+    if (selectedGrade !== 'all') studentsForDaily = studentsForDaily.filter(s => s.grade === selectedGrade);
+    if (selectedClass !== 'all') studentsForDaily = studentsForDaily.filter(s => s.className === selectedClass);
+
+    const recordsForDate = attendance.filter(r => r.date === selectedDate);
+    const dailyRecords = studentsForDaily.map(student => {
+      const r = recordsForDate.find(x => x.studentId === student.id);
+      return { student, record: r };
+    });
+
+    const constructGroup = (title: string, stage: Stage, grades: string[]) => {
+      const studentsInGroup = dailyRecords.filter(x => x.student.stage === stage && grades.includes(x.student.grade));
+      if (!studentsInGroup.length) return '';
+
+      const classNames = Array.from(new Set(studentsInGroup.map(x => x.student.className))).sort((a,b)=>a.localeCompare(b, 'ar-EG', {numeric:true}));
+      let section = `<tr><td colspan="9" style="background:#fef3c7;font-weight:bold;padding:6px;border:1px solid #ccc;">${title}</td></tr>`;
+
+      classNames.forEach(className => {
+        const classStudents = studentsInGroup.filter(x => x.student.className === className);
+        section += `<tr style="background:#f8fafc;"><td colspan="9" style="font-weight:bold;padding:4px;border:1px solid #ddd;">الفصل ${className} (عدد ${classStudents.length})</td></tr>`;
+        classStudents.forEach((item, idx) => {
+          section += `<tr>
+            <td style="border:1px solid #ddd;padding:5px;text-align:center;">${idx+1}</td>
+            <td style="border:1px solid #ddd;padding:5px;">${item.student.name}</td>
+            <td style="border:1px solid #ddd;padding:5px;text-align:center;">${item.student.gender==='male'?'ذكر':'أنثى'}</td>
+            <td style="border:1px solid #ddd;padding:5px;text-align:center;">${item.student.stage==='kindergarten'?item.student.grade:'الصف '+item.student.grade}</td>
+            <td style="border:1px solid #ddd;padding:5px;text-align:center;">${item.student.className}</td>
+            <td style="border:1px solid #ddd;padding:5px;text-align:center;">${item.record?STATUS_CONFIG[item.record.status].label:'لم يسجل'}</td>
+            <td style="border:1px solid #ddd;padding:5px;text-align:center;">${item.record?item.record.notes:'-'}</td>
+            <td style="border:1px solid #ddd;padding:5px;text-align:center;">${item.record?.status==='present'?'✔':item.record?.status==='absent'?'✖':item.record?.status==='late'?'⌛':item.record?.status==='excused'?'📋':''}</td>
+            <td style="border:1px solid #ddd;padding:5px;text-align:center;">___________________</td>
+          </tr>`;
+        });
+      });
+      return section;
+    };
+
+    const groupsHtml = [
+      constructGroup('الصفوف الأول والثاني والثالث الابتدائي', 'elementary', ['الأول', 'الثاني', 'الثالث']),
+      constructGroup('الصفوف الرابع والخامس والسادس الابتدائي', 'elementary', ['الرابع', 'الخامس', 'السادس']),
+      constructGroup('الصف الأول الإعدادي', 'preparatory', ['الأول']),
+      constructGroup('الصف الثاني الإعدادي', 'preparatory', ['الثاني']),
+      constructGroup('الصف الثالث الإعدادي', 'preparatory', ['الثالث']),
+    ].filter(Boolean).join('');
+
+    let content = `
+      <div style="text-align:center;margin-bottom:16px;">
+        <div style="font-weight:700;font-size:16px;">محافظة ${governorate}</div>
+        <div style="font-size:14px;">إدارة ${management}</div>
+        <div style="font-size:18px;margin-top:6px;">مدرسة ${schoolName}</div>
+        <div style="margin-top:8px;font-size:20px;font-weight:700;">إجمالي حضور وغياب طلاب المدرسة</div>
+        <div style="font-size:14px; margin-top:4px;">اليوم: ${selectedTitleDate}</div>
+      </div>
+      <table style="width:100%; border-collapse:collapse; font-size:11px;">
+        <thead>
+          <tr style="background:#fde68a;border:1px solid #d1d5db;">
+            <th style="border:1px solid #d1d5db; padding:6px;">#</th>
+            <th style="border:1px solid #d1d5db; padding:6px;">اسم الطالب</th>
+            <th style="border:1px solid #d1d5db; padding:6px;">النوع</th>
+            <th style="border:1px solid #d1d5db; padding:6px;">المرحلة</th>
+            <th style="border:1px solid #d1d5db; padding:6px;">الصف</th>
+            <th style="border:1px solid #d1d5db; padding:6px;">الفصل</th>
+            <th style="border:1px solid #d1d5db; padding:6px;">الحالة</th>
+            <th style="border:1px solid #d1d5db; padding:6px;">الملاحظات</th>
+            <th style="border:1px solid #d1d5db; padding:6px;">توقيع مدرس الفرقة</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${groupsHtml || '<tr><td colspan="9" style="padding:10px; text-align:center;">لا يوجد بيانات في النطاق المحدد</td></tr>'}
+        </tbody>
+      </table>
+      <div style="margin-top:20px; font-size:12px;">
+        <table style="width:100%; border-collapse:collapse;">
+          <tr>
+            <td style="width:33%; text-align:center; padding:6px;">____________________<br>سكرتير المدرسة</td>
+            <td style="width:33%; text-align:center; padding:6px;">____________________<br>مدير المرحلة الابتدائية</td>
+            <td style="width:33%; text-align:center; padding:6px;">____________________<br>مدير المجمع</td>
+          </tr>
+        </table>
+      </div>
+    `;
+
+    generatePrintablePDF(`تقرير الحضور اليومي الاحترافي - ${selectedTitleDate}`, content, { name: schoolName });
   };
 
   const exportMonthlyExcel = () => {
@@ -663,6 +768,10 @@ export default function Reports({ students, attendance, session }: ReportsProps)
               className="flex items-center gap-2 bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-xl text-sm font-medium transition-colors shadow-sm">
               <Download size={16} /> تصدير PDF
             </button>
+            <button onClick={exportDailyPDFProfessional}
+              className="flex items-center gap-2 bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-xl text-sm font-medium transition-colors shadow-sm">
+              <FileText size={16} /> PDF احترافي
+            </button>
             <button onClick={() => window.print()}
               className="flex items-center gap-2 bg-slate-600 hover:bg-slate-700 text-white px-4 py-2 rounded-xl text-sm font-medium transition-colors shadow-sm">
               <Printer size={16} /> طباعة
@@ -792,6 +901,7 @@ export default function Reports({ students, attendance, session }: ReportsProps)
                       <th className="text-center py-3 px-3 font-bold text-slate-600 w-16">الفصل</th>
                       <th className="text-center py-3 px-3 font-bold text-slate-600 w-24">الحالة</th>
                       <th className="text-right py-3 px-3 font-bold text-slate-600">الملاحظات</th>
+                      <th className="text-center py-3 px-3 font-bold text-slate-600 w-40">توقيع مدرس الفرقة</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -825,6 +935,7 @@ export default function Reports({ students, attendance, session }: ReportsProps)
                           )}
                         </td>
                         <td className="py-2.5 px-3 text-slate-400 text-xs max-w-[150px] truncate">{record?.notes || '—'}</td>
+                        <td className="py-2.5 px-3 text-center text-slate-600 text-xs">____________________</td>
                       </tr>
                     ))}
                   </tbody>

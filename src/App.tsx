@@ -5,10 +5,14 @@ import {
   loadAttendance, saveAttendance,
   loadSettings, saveSettings,
   loadSession, saveSession,
+  initializeDefaultAdmin,
   ROLE_CONFIG,
 } from './data';
 import { generateDemoStudents, generateDemoAttendance } from './demoData';
+import WelcomePage from './components/WelcomePage';
 import LoginPage from './components/LoginPage';
+import RegisterModal from './components/RegisterModal';
+import ForgotPasswordModal from './components/ForgotPasswordModal';
 import Sidebar from './components/Sidebar';
 import Dashboard from './components/Dashboard';
 import Students from './components/Students';
@@ -17,10 +21,15 @@ import Reports from './components/Reports';
 import Settings from './components/Settings';
 import { Menu, LogOut } from 'lucide-react';
 
+type AuthPage = 'welcome' | 'login';
+
 export default function App() {
   const [session, setSession] = useState<UserSession | null>(loadSession);
   const [settings, setSettings] = useState<AppSettings>(loadSettings);
   const [currentPage, setCurrentPage] = useState<Page>('attendance');
+  const [authPage, setAuthPage] = useState<AuthPage>('welcome');
+  const [showRegisterModal, setShowRegisterModal] = useState(false);
+  const [showForgotPasswordModal, setShowForgotPasswordModal] = useState(false);
   const [students, setStudents] = useState<Student[]>(() => {
     const existing = loadStudents();
     if (existing.length === 0) {
@@ -51,6 +60,11 @@ export default function App() {
     saveSettings(settings);
   }, [settings]);
 
+  // Initialize default admin user on app start
+  useEffect(() => {
+    initializeDefaultAdmin();
+  }, []);
+
   const handleStudentsChange = useCallback((newStudents: Student[]) => {
     setStudents(newStudents);
     saveStudents(newStudents);
@@ -78,21 +92,63 @@ export default function App() {
     }
   }, []);
 
+  const handleAdminLogin = useCallback(() => {
+    // Quick admin login with default credentials
+    const adminSession: UserSession = {
+      role: 'admin',
+      name: 'مدير النظام',
+      loginTime: new Date().toISOString(),
+    };
+    setSession(adminSession);
+    saveSession(adminSession);
+    setCurrentPage('dashboard');
+  }, []);
+
   const handleLogout = useCallback(() => {
     setSession(null);
     saveSession(null);
   }, []);
 
-  // If not logged in, show login page
+  // If not logged in, show auth pages
   if (!session) {
-    return <LoginPage settings={settings} onLogin={handleLogin} />;
+    return (
+      <>
+        {authPage === 'welcome' ? (
+          <WelcomePage
+            onGoToLogin={() => setAuthPage('login')}
+            onShowRegister={() => setShowRegisterModal(true)}
+            onShowForgotPassword={() => setShowForgotPasswordModal(true)}
+            onAdminLogin={handleAdminLogin}
+          />
+        ) : (
+          <LoginPage settings={settings} onLogin={handleLogin} onGoBack={() => setAuthPage('welcome')} />
+        )}
+        <RegisterModal
+          isOpen={showRegisterModal}
+          onClose={() => setShowRegisterModal(false)}
+          onSuccess={() => {
+            alert('تم التسجيل بنجاح! يمكنك الآن تسجيل الدخول.');
+            setShowRegisterModal(false);
+            setAuthPage('login');
+          }}
+        />
+        <ForgotPasswordModal
+          isOpen={showForgotPasswordModal}
+          onClose={() => setShowForgotPasswordModal(false)}
+          onSuccess={() => {
+            alert('تم تحديث كلمة المرور بنجاح!');
+            setShowForgotPasswordModal(false);
+          }}
+        />
+      </>
+    );
   }
 
   const isAdmin = session.role === 'admin';
 
-  // Teachers only have access to attendance and reports
+  // Teachers have access to attendance, reports, and students (for their stage)
   const handlePageChange = (page: Page) => {
-    if (!isAdmin && (page === 'dashboard' || page === 'students' || page === 'settings')) {
+    if (!isAdmin && (page === 'dashboard' || page === 'settings')) {
       return; // Block access for teachers
     }
     setCurrentPage(page);
@@ -103,7 +159,7 @@ export default function App() {
       case 'dashboard':
         return isAdmin ? <Dashboard students={students} attendance={attendance} /> : null;
       case 'students':
-        return isAdmin ? (
+        return (
           <Students
             students={students}
             onStudentsChange={handleStudentsChange}
@@ -111,7 +167,7 @@ export default function App() {
             session={session}
             onSettingsChange={handleSettingsChange}
           />
-        ) : null;
+        );
       case 'attendance':
         return (
           <Attendance
@@ -122,7 +178,7 @@ export default function App() {
           />
         );
       case 'reports':
-        return <Reports students={students} attendance={attendance} session={session} />;
+        return <Reports students={students} attendance={attendance} session={session} settings={settings} />;
       case 'settings':
         return isAdmin ? (
           <Settings

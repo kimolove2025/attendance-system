@@ -1,6 +1,6 @@
 import React from 'react';
 import { Page, UserSession, AppSettings } from '../types';
-import { ROLE_CONFIG } from '../data';
+import { STAGES, ROLE_CONFIG } from '../data';
 import {
   LayoutDashboard,
   Users,
@@ -25,11 +25,11 @@ interface SidebarProps {
 export default function Sidebar({ currentPage, onPageChange, mobileOpen, onMobileClose, session, settings, onLogout }: SidebarProps) {
   const isAdmin = session.role === 'admin';
 
-  // Teachers only see: attendance + reports
+  // Teachers see: attendance + reports + students
   // Admin sees everything
   const menuItems: { id: Page; label: string; icon: React.ReactNode; visible: boolean }[] = [
     { id: 'dashboard', label: 'لوحة التحكم', icon: <LayoutDashboard size={22} />, visible: isAdmin },
-    { id: 'students', label: 'إدارة الطلاب', icon: <Users size={22} />, visible: isAdmin },
+    { id: 'students', label: 'إدارة الطلاب', icon: <Users size={22} />, visible: true },
     { id: 'attendance', label: 'تسجيل الغياب', icon: <ClipboardCheck size={22} />, visible: true },
     { id: 'reports', label: 'التقارير', icon: <BarChart3 size={22} />, visible: true },
     { id: 'settings', label: 'الإعدادات', icon: <Settings size={22} />, visible: isAdmin },
@@ -48,9 +48,10 @@ export default function Sidebar({ currentPage, onPageChange, mobileOpen, onMobil
   // Get stage info for teacher
   const getStageLabel = () => {
     if (isAdmin) return 'جميع المراحل';
-    if (session.role === 'teacher_kindergarten') return '🌸 رياض أطفال';
-    if (session.role === 'teacher_elementary') return '📚 ابتدائي';
-    if (session.role === 'teacher_preparatory') return '🎓 إعدادي';
+    if (session.stage) {
+      const stageInfo = STAGES.find(s => s.id === session.stage);
+      return stageInfo ? `${stageInfo.icon} ${stageInfo.name}` : '';
+    }
     return '';
   };
 

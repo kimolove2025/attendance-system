@@ -1,60 +1,24 @@
 import { useState } from 'react';
-import { UserRole, UserSession, AppSettings } from '../types';
-import { ROLE_CONFIG } from '../data';
-import { GraduationCap, Lock, User, Eye, EyeOff, LogIn, Shield, BookOpen, Baby, School } from 'lucide-react';
+import { UserSession, AppSettings } from '../types';
+import { loadUsers } from '../data';
+import { GraduationCap, Lock, User as UserIcon, Eye, EyeOff, LogIn } from 'lucide-react';
 
 interface LoginPageProps {
   settings: AppSettings;
   onLogin: (session: UserSession) => void;
+  onGoBack: () => void;
 }
 
-const roles: { id: UserRole; icon: React.ReactNode; gradient: string; shadow: string; desc: string }[] = [
-  {
-    id: 'admin',
-    icon: <Shield size={32} />,
-    gradient: 'from-violet-500 to-purple-600',
-    shadow: 'shadow-violet-500/30',
-    desc: 'إدارة كاملة للنظام',
-  },
-  {
-    id: 'teacher_kindergarten',
-    icon: <Baby size={32} />,
-    gradient: 'from-pink-500 to-rose-500',
-    shadow: 'shadow-pink-500/30',
-    desc: 'تسجيل حضور رياض الأطفال',
-  },
-  {
-    id: 'teacher_elementary',
-    icon: <BookOpen size={32} />,
-    gradient: 'from-blue-500 to-indigo-500',
-    shadow: 'shadow-blue-500/30',
-    desc: 'تسجيل حضور الابتدائي',
-  },
-  {
-    id: 'teacher_preparatory',
-    icon: <School size={32} />,
-    gradient: 'from-emerald-500 to-teal-500',
-    shadow: 'shadow-emerald-500/30',
-    desc: 'تسجيل حضور الإعدادي',
-  },
-];
-
-export default function LoginPage({ settings, onLogin }: LoginPageProps) {
-  const [selectedRole, setSelectedRole] = useState<UserRole | null>(null);
-  const [teacherName, setTeacherName] = useState('');
+export default function LoginPage({ settings, onLogin, onGoBack }: LoginPageProps) {
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [shaking, setShaking] = useState(false);
 
   const handleLogin = () => {
-    if (!selectedRole) {
-      setError('اختر نوع المستخدم أولاً');
-      return;
-    }
-
-    if (selectedRole !== 'admin' && !teacherName.trim()) {
-      setError('أدخل اسم المعلم');
+    if (!username.trim()) {
+      setError('أدخل اسم المستخدم');
       return;
     }
 
@@ -63,20 +27,25 @@ export default function LoginPage({ settings, onLogin }: LoginPageProps) {
       return;
     }
 
-    const correctPassword = settings.passwords[selectedRole];
+    // البحث عن المستخدم في قاعدة البيانات المسجلة
+    const users = loadUsers();
+    const user = users.find(u => u.name === username.trim());
 
-    if (password !== correctPassword) {
-      setError('كلمة المرور غير صحيحة');
+    if (!user || user.password !== password) {
+      setError('اسم المستخدم أو كلمة المرور غير صحيحة');
       setShaking(true);
       setTimeout(() => setShaking(false), 500);
       return;
     }
 
-    const roleConfig = ROLE_CONFIG[selectedRole];
+    // تسجيل دخول المستخدم
     const session: UserSession = {
-      role: selectedRole,
-      name: selectedRole === 'admin' ? 'مدير النظام' : teacherName.trim(),
-      stage: roleConfig.stage,
+      role: user.role,
+      name: user.name,
+      stage: user.stage,
+      grade: user.grade,
+      className: user.className,
+      childName: user.childName,
       loginTime: new Date().toISOString(),
     };
 
@@ -97,13 +66,22 @@ export default function LoginPage({ settings, onLogin }: LoginPageProps) {
         <div className="absolute -top-40 -right-40 w-80 h-80 bg-blue-500/10 rounded-full blur-3xl" />
         <div className="absolute -bottom-40 -left-40 w-80 h-80 bg-purple-500/10 rounded-full blur-3xl" />
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-indigo-500/5 rounded-full blur-3xl" />
-        {/* Floating shapes */}
         <div className="absolute top-20 right-20 w-4 h-4 bg-blue-400/20 rounded-full animate-pulse" />
         <div className="absolute top-40 left-32 w-3 h-3 bg-pink-400/20 rounded-full animate-pulse" style={{ animationDelay: '1s' }} />
         <div className="absolute bottom-32 right-40 w-5 h-5 bg-emerald-400/20 rounded-full animate-pulse" style={{ animationDelay: '2s' }} />
       </div>
 
-      <div className="relative w-full max-w-xl">
+      <div className="relative w-full max-w-md">
+        <div className="flex justify-between items-center mb-4 animate-fadeIn">
+          <button
+            onClick={onGoBack}
+            className="px-3 py-1.5 bg-white/20 hover:bg-white/30 text-white rounded-lg border border-white/20 font-medium text-xs"
+          >
+            ← الرجوع
+          </button>
+          <span className="text-xs text-blue-100/80">لاختيارات: مستخدم جديد | نسيت كلمة المرور</span>
+        </div>
+
         {/* Logo & Title */}
         <div className="text-center mb-8 animate-fadeIn">
           {logoUrl ? (
@@ -124,86 +102,59 @@ export default function LoginPage({ settings, onLogin }: LoginPageProps) {
 
         {/* Login Card */}
         <div className={`bg-white/10 backdrop-blur-xl rounded-3xl border border-white/20 shadow-2xl overflow-hidden animate-scaleIn ${shaking ? 'animate-shake' : ''}`}>
-          {/* Role Selection */}
-          <div className="p-6 pb-0">
-            <h2 className="text-white font-bold text-base mb-4 flex items-center gap-2">
-              <User size={18} className="text-blue-300" />
-              اختر نوع المستخدم
+          {/* Header */}
+          <div className="bg-gradient-to-r from-blue-500/20 to-indigo-500/20 px-6 py-4 border-b border-white/10">
+            <h2 className="text-white font-bold text-lg flex items-center gap-2">
+              <LogIn size={20} className="text-blue-300" />
+              تسجيل الدخول
             </h2>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {roles.map((role) => (
-                <button
-                  key={role.id}
-                  onClick={() => {
-                    setSelectedRole(role.id);
-                    setError('');
-                    setPassword('');
-                  }}
-                  className={`relative p-4 rounded-2xl border-2 transition-all duration-300 text-center group ${
-                    selectedRole === role.id
-                      ? `bg-gradient-to-br ${role.gradient} border-transparent text-white shadow-xl ${role.shadow} scale-[1.02]`
-                      : 'border-white/10 hover:border-white/30 bg-white/5 hover:bg-white/10 text-white/70 hover:text-white'
-                  }`}
-                >
-                  <div className={`mx-auto mb-2 ${selectedRole === role.id ? 'scale-110' : 'group-hover:scale-110'} transition-transform`}>
-                    {role.icon}
-                  </div>
-                  <p className="text-xs font-bold leading-tight">{ROLE_CONFIG[role.id].label}</p>
-                  {selectedRole === role.id && (
-                    <div className="absolute -top-1 -right-1 w-5 h-5 bg-white rounded-full flex items-center justify-center shadow-lg">
-                      <span className="text-green-500 text-xs">✓</span>
-                    </div>
-                  )}
-                </button>
-              ))}
-            </div>
+            <p className="text-blue-200/60 text-xs mt-1">استخدم بيانات حسابك المسجل</p>
           </div>
 
           {/* Login Form */}
           <div className="p-6 space-y-4">
-            {selectedRole && selectedRole !== 'admin' && (
-              <div className="animate-fadeIn">
-                <label className="block text-sm font-medium text-blue-200 mb-1.5">
-                  <User size={14} className="inline ml-1" />
-                  اسم المعلم
-                </label>
+            {/* Username */}
+            <div className="animate-fadeIn">
+              <label className="block text-sm font-medium text-blue-200 mb-1.5">
+                <UserIcon size={14} className="inline ml-1" />
+                اسم المستخدم
+              </label>
+              <input
+                type="text"
+                value={username}
+                onChange={(e) => { setUsername(e.target.value); setError(''); }}
+                onKeyDown={handleKeyDown}
+                placeholder="أدخل اسم المستخدم"
+                className="w-full px-4 py-3 bg-white/10 border border-white/20 rounded-xl text-white placeholder-white/40 text-sm focus:ring-2 focus:ring-blue-400 focus:border-blue-400 outline-none transition-all backdrop-blur-sm"
+              />
+            </div>
+
+            {/* Password */}
+            <div className="animate-fadeIn">
+              <label className="block text-sm font-medium text-blue-200 mb-1.5">
+                <Lock size={14} className="inline ml-1" />
+                كلمة المرور
+              </label>
+              <div className="relative">
                 <input
-                  type="text"
-                  value={teacherName}
-                  onChange={(e) => { setTeacherName(e.target.value); setError(''); }}
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => { setPassword(e.target.value); setError(''); }}
                   onKeyDown={handleKeyDown}
-                  placeholder="أدخل اسمك الكامل"
-                  className="w-full px-4 py-3 bg-white/10 border border-white/20 rounded-xl text-white placeholder-white/40 text-sm focus:ring-2 focus:ring-blue-400 focus:border-blue-400 outline-none transition-all backdrop-blur-sm"
+                  placeholder="أدخل كلمة المرور"
+                  className="w-full px-4 py-3 pl-12 bg-white/10 border border-white/20 rounded-xl text-white placeholder-white/40 text-sm focus:ring-2 focus:ring-blue-400 focus:border-blue-400 outline-none transition-all backdrop-blur-sm"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-white/50 hover:text-white/80 transition-colors"
+                >
+                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
               </div>
-            )}
+            </div>
 
-            {selectedRole && (
-              <div className="animate-fadeIn">
-                <label className="block text-sm font-medium text-blue-200 mb-1.5">
-                  <Lock size={14} className="inline ml-1" />
-                  كلمة المرور
-                </label>
-                <div className="relative">
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    value={password}
-                    onChange={(e) => { setPassword(e.target.value); setError(''); }}
-                    onKeyDown={handleKeyDown}
-                    placeholder="أدخل كلمة المرور"
-                    className="w-full px-4 py-3 pl-12 bg-white/10 border border-white/20 rounded-xl text-white placeholder-white/40 text-sm focus:ring-2 focus:ring-blue-400 focus:border-blue-400 outline-none transition-all backdrop-blur-sm"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute left-3 top-1/2 -translate-y-1/2 text-white/50 hover:text-white/80 transition-colors"
-                  >
-                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                  </button>
-                </div>
-              </div>
-            )}
-
+            {/* Error Message */}
             {error && (
               <div className="bg-red-500/20 border border-red-400/30 rounded-xl px-4 py-2.5 text-red-200 text-sm font-medium animate-fadeIn flex items-center gap-2">
                 <span className="text-red-300">⚠️</span>
@@ -211,20 +162,19 @@ export default function LoginPage({ settings, onLogin }: LoginPageProps) {
               </div>
             )}
 
+            {/* Info Message */}
+            <div className="bg-blue-500/20 border border-blue-400/30 rounded-xl px-4 py-2.5 text-blue-200 text-xs">
+              💡 إذا لم تكن لديك حساب، عد إلى الصفحة السابقة واختر "مستخدم جديد"
+            </div>
+
+            {/* Login Button */}
             <button
               onClick={handleLogin}
-              disabled={!selectedRole}
-              className="w-full py-3.5 bg-gradient-to-l from-blue-500 to-indigo-600 text-white rounded-xl font-bold text-sm shadow-xl shadow-blue-500/25 hover:shadow-blue-500/40 transition-all flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed hover:scale-[1.01] active:scale-[0.99]"
+              className="w-full py-3.5 bg-gradient-to-l from-blue-500 to-indigo-600 text-white rounded-xl font-bold text-sm shadow-xl shadow-blue-500/25 hover:shadow-blue-500/40 transition-all flex items-center justify-center gap-2 hover:scale-[1.01] active:scale-[0.99]"
             >
               <LogIn size={20} />
               تسجيل الدخول
             </button>
-
-            {selectedRole && (
-              <p className="text-center text-white/30 text-xs animate-fadeIn">
-                {roles.find(r => r.id === selectedRole)?.desc}
-              </p>
-            )}
           </div>
         </div>
 

@@ -2,11 +2,13 @@ export type Stage = 'kindergarten' | 'elementary' | 'preparatory';
 
 export type AttendanceStatus = 'present' | 'absent' | 'late' | 'excused';
 
-export type UserRole = 'admin' | 'teacher_kindergarten' | 'teacher_elementary' | 'teacher_preparatory';
+export type UserRole = 'admin' | 'teacher_kindergarten' | 'teacher_elementary' | 'teacher_preparatory' | 'parent';
 
 export interface Student {
   id: string;
   name: string;
+  code?: string; // كود الطالب
+  nationalId?: string; // الرقم القومي
   gender?: 'male' | 'female';
   stage: Stage;
   grade: string;
@@ -47,6 +49,12 @@ export interface SchoolInfo {
   email: string;
   logoUrl: string;
   principalName: string;
+  managerName?: string; // اسم مدير المجمع
+  managerPhone?: string; // رقم هاتف مدير المجمع
+  managerEmail?: string; // بريد إلكتروني مدير المجمع
+  elementaryPrincipalName?: string; // اسم مدير الابتدائي
+  elementaryPrincipalPhone?: string; // رقم هاتف مدير الابتدائي
+  elementaryPrincipalEmail?: string; // بريد إلكتروني مدير الابتدائي
   academicYear: string;
 }
 
@@ -67,6 +75,7 @@ export interface PasswordConfig {
   teacher_kindergarten: string;
   teacher_elementary: string;
   teacher_preparatory: string;
+  parent: string;
 }
 
 export interface AppSettings {
@@ -78,6 +87,9 @@ export interface AppSettings {
     teacherCanEditStudents: boolean;
     teacherCanViewReports: boolean;
     teacherCanExportData: boolean;
+    parentCanViewAttendance: boolean;
+    parentCanViewReports: boolean;
+    parentCanContactTeachers: boolean;
   };
   theme: {
     primaryColor: string;
@@ -85,10 +97,27 @@ export interface AppSettings {
   };
 }
 
+export interface User {
+  id: string;
+  name: string;
+  email?: string;
+  phone?: string;
+  password: string;
+  role: UserRole;
+  stage?: Stage;
+  grade?: string;
+  className?: string;
+  childName?: string; // For parents
+  createdAt: string;
+}
+
 export interface UserSession {
   role: UserRole;
   name: string;
   stage?: Stage;
+  grade?: string;
+  className?: string;
+  childName?: string;
   loginTime: string;
 }
 

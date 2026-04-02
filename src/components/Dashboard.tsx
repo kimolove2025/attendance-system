@@ -256,23 +256,25 @@ export default function Dashboard({ students, attendance }: DashboardProps) {
           </h3>
           <div className="space-y-3">
             {frequentAbsentees.map(({ student, count }, i) => (
-              <div
-                key={student!.id}
-                className="flex items-center gap-4 p-3 rounded-xl bg-slate-50 hover:bg-slate-100 transition-colors"
-              >
-                <div className="w-10 h-10 rounded-full bg-gradient-to-br from-red-400 to-rose-500 flex items-center justify-center text-white font-bold text-sm shadow-sm">
-                  {i + 1}
+              student && (
+                <div
+                  key={student.id}
+                  className="flex items-center gap-4 p-3 rounded-xl bg-slate-50 hover:bg-slate-100 transition-colors"
+                >
+                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-red-400 to-rose-500 flex items-center justify-center text-white font-bold text-sm shadow-sm">
+                    {i + 1}
+                  </div>
+                  <div className="flex-1">
+                    <p className="font-medium text-slate-800">{student.name}</p>
+                    <p className="text-xs text-slate-500">
+                      {STAGES.find((s) => s.id === student.stage)?.name} - الصف {student.grade} ({student.className})
+                    </p>
+                  </div>
+                  <div className="bg-red-100 text-red-700 px-3 py-1 rounded-full text-sm font-bold">
+                    {count} أيام غياب
+                  </div>
                 </div>
-                <div className="flex-1">
-                  <p className="font-medium text-slate-800">{student!.name}</p>
-                  <p className="text-xs text-slate-500">
-                    {STAGES.find((s) => s.id === student!.stage)?.name} - الصف {student!.grade} ({student!.className})
-                  </p>
-                </div>
-                <div className="bg-red-100 text-red-700 px-3 py-1 rounded-full text-sm font-bold">
-                  {count} أيام غياب
-                </div>
-              </div>
+              )
             ))}
           </div>
         </div>

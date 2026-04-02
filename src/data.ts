@@ -95,6 +95,7 @@ export const ROLE_CONFIG: Record<UserRole, { label: string; icon: string; stage?
   teacher_kindergarten: { label: 'معلم رياض أطفال', icon: '🌸', stage: 'kindergarten' },
   teacher_elementary: { label: 'معلم ابتدائي', icon: '📚', stage: 'elementary' },
   teacher_preparatory: { label: 'معلم إعدادي', icon: '🎓', stage: 'preparatory' },
+  parent: { label: 'ولي أمر طالب', icon: '👨‍👩‍👧‍👦' },
 };
 
 export const STORAGE_KEYS = {
@@ -102,6 +103,8 @@ export const STORAGE_KEYS = {
   attendance: 'school_attendance_records',
   settings: 'school_attendance_settings',
   session: 'school_attendance_session',
+  users: 'school_attendance_users',
+  adminSecretPassword: 'school_admin_secret_password',
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -112,6 +115,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
     email: '',
     logoUrl: '',
     principalName: '',
+    managerName: '',
+    managerPhone: '',
+    managerEmail: '',
+    elementaryPrincipalName: '',
+    elementaryPrincipalPhone: '',
+    elementaryPrincipalEmail: '',
     academicYear: '2025-2026',
   },
   googleSheets: {
@@ -130,12 +139,16 @@ export const DEFAULT_SETTINGS: AppSettings = {
     teacher_kindergarten: 'kg123',
     teacher_elementary: 'elem123',
     teacher_preparatory: 'prep123',
+    parent: 'parent123',
   },
   permissions: {
     teacherCanAddStudents: false,
     teacherCanEditStudents: false,
     teacherCanViewReports: true,
     teacherCanExportData: false,
+    parentCanViewAttendance: true,
+    parentCanViewReports: true,
+    parentCanContactTeachers: true,
   },
   theme: {
     primaryColor: '#3b82f6',
@@ -204,8 +217,67 @@ export function saveSession(session: UserSession | null): void {
   }
 }
 
+export function loadUsers(): User[] {
+  try {
+    const data = localStorage.getItem(STORAGE_KEYS.users);
+    return data ? JSON.parse(data) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveUsers(users: User[]): void {
+  localStorage.setItem(STORAGE_KEYS.users, JSON.stringify(users));
+}
+
 export function generateId(): string {
   return Date.now().toString(36) + Math.random().toString(36).substr(2);
+}
+
+// Initialize default admin user if none exists
+export function initializeDefaultAdmin(): void {
+  const users = loadUsers();
+  const adminExists = users.some(u => u.role === 'admin');
+
+  if (!adminExists) {
+    const defaultAdmin: User = {
+      id: generateId(),
+      name: 'مدير النظام',
+      email: 'admin@school.com',
+      phone: '',
+      password: 'admin123',
+      role: 'admin',
+      createdAt: new Date().toISOString(),
+    };
+
+    users.push(defaultAdmin);
+    saveUsers(users);
+    console.log('✅ تم إنشاء حساب مدير النظام الافتراضي');
+    console.log('👤 اسم المستخدم: مدير النظام');
+    console.log('🔑 كلمة المرور: admin123');
+    console.log('💡 يمكنك أيضاً استخدام زر "دخول سريع لمدير النظام" في الصفحة الرئيسية');
+  }
+}
+
+// Get admin credentials for display
+export function getAdminCredentials(): { username: string; password: string } | null {
+  const users = loadUsers();
+  const admin = users.find(u => u.role === 'admin');
+  return admin ? { username: admin.name, password: admin.password } : null;
+}
+
+// Admin Secret Password Management
+export function getAdminSecretPassword(): string {
+  try {
+    const password = localStorage.getItem(STORAGE_KEYS.adminSecretPassword);
+    return password || 'admin2024'; // Default secret password
+  } catch {
+    return 'admin2024';
+  }
+}
+
+export function saveAdminSecretPassword(password: string): void {
+  localStorage.setItem(STORAGE_KEYS.adminSecretPassword, password);
 }
 
 export function getTodayDate(): string {
@@ -230,7 +302,7 @@ export async function fetchStudentsFromGoogleSheet(
   spreadsheetId: string,
   sheetName: string,
   apiKey: string
-): Promise<{ name: string; grade: string; className: string; guardianName: string; guardianPhone: string }[]> {
+): Promise<{ code?: string; name: string; nationalId?: string; grade: string; className: string; guardianName: string; guardianPhone: string }[]> {
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(sheetName)}?key=${apiKey}`;
   
   const response = await fetch(url);
@@ -245,13 +317,15 @@ export async function fetchStudentsFromGoogleSheet(
   if (rows.length < 2) return [];
   
   // First row is headers, data starts from row 2
-  // Expected columns: الاسم | الصف | الفصل | ولي الأمر | الهاتف
-  const students = rows.slice(1).filter(row => row[0]?.trim()).map(row => ({
-    name: (row[0] || '').trim(),
-    grade: (row[1] || '').trim(),
-    className: (row[2] || '1/1').trim(),
-    guardianName: (row[3] || '').trim(),
-    guardianPhone: (row[4] || '').trim(),
+  // Expected columns: كود الطالب | الاسم | الرقم القومي | الصف | الفصل | ولي الأمر | الهاتف
+  const students = rows.slice(1).filter(row => row[1]?.trim()).map(row => ({
+    code: (row[0] || '').trim() || undefined,
+    name: (row[1] || '').trim(),
+    nationalId: (row[2] || '').trim() || undefined,
+    grade: (row[3] || '').trim(),
+    className: (row[4] || '1/1').trim(),
+    guardianName: (row[5] || '').trim(),
+    guardianPhone: (row[6] || '').trim(),
   }));
   
   return students;
@@ -263,11 +337,13 @@ export function getSheetStructureGuide(): string {
 
 يجب أن يحتوي كل شيت (ورقة) على الأعمدة التالية في الصف الأول:
 
-العمود A: اسم الطالب
-العمود B: الصف (مثال: الأول، الثاني، KG1)
-العمود C: الفصل (مثال: 1/1، 2/3، 5/2)
-العمود D: اسم ولي الأمر
-العمود E: رقم الهاتف
+العمود A: كود الطالب (اختياري)
+العمود B: اسم الطالب
+العمود C: الرقم القومي (اختياري)
+العمود D: الصف (مثال: الأول، الثاني، KG1)
+العمود E: الفصل (مثال: 1/1، 2/3، 5/2)
+العمود F: اسم ولي الأمر
+العمود G: رقم الهاتف
 
 📌 تنسيق الفصول:
 - رياض أطفال: KG1 (فصل 1/1 أو 2/1) - KG2 (فصل 1/2 أو 2/2)

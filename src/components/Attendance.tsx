@@ -31,7 +31,7 @@ export default function Attendance({ students, attendance, onAttendanceChange, s
   const [localNotes, setLocalNotes] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
 
-  const stageInfo = STAGES.find((s) => s.id === selectedStage)!;
+  const stageInfo = STAGES.find((s) => s.id === selectedStage) || STAGES[0];
 
   // Get class names based on selected stage and grade
   const availableClasses = useMemo(() => {
@@ -56,13 +56,15 @@ export default function Attendance({ students, attendance, onAttendanceChange, s
   }, [students, selectedStage, selectedGrade, selectedClass]);
 
   // Load existing records for selected date
-  useMemo(() => {
+  useEffect(() => {
     const dateRecords = attendance.filter((r) => r.date === selectedDate);
     const statuses: Record<string, AttendanceStatus> = {};
     const notes: Record<string, string> = {};
     dateRecords.forEach((r) => {
       statuses[r.studentId] = r.status;
-      notes[r.studentId] = r.notes;
+      if (r.notes) {
+        notes[r.studentId] = r.notes;
+      }
     });
     setLocalStatuses(statuses);
     setLocalNotes(notes);
